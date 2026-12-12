@@ -2,4 +2,4 @@
 
 ૮ ˶ᵔ ᵕ ᵔ˶ ა · Software Engineer · ib · ivanbravodev · @ibbuilds · ૮ ˶ᵔ ᵕ ᵔ˶ ა
 
-[![slopmaxxing.win — animated ASCII wordmark](./assets/slopmaxxing.svg)](https://slopmaxxing.win)
+[![slopmaxxing.win — animated ASCII wordmark](./assets/warez-intro-v2.svg)](https://slopmaxxing.win)
