@@ -1,0 +1,78 @@
+name: Optimize profile animation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/optimize-profile-animation.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Download and optimize the original animation
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 45 --max-filesize 30000000 --user-agent 'Mozilla/5.0' 'https://i.redd.it/u9cmp5q5384i1.gif' -o /tmp/profile.gif
+          python3 -c 'import PIL' || python3 -m pip install --quiet Pillow
+          mkdir -p assets
+          python3 - <<'PY'
+          from PIL import Image, ImageSequence
+          from pathlib import Path
+          import math
+          original = Path('/tmp/profile.gif')
+          im = Image.open(original)
+          assert im.format == 'GIF' and im.n_frames > 1, 'Original is not an animated GIF'
+          size = im.size
+          loop = im.info.get('loop', 1)
+          frames, times = [], []
+          for frame in ImageSequence.Iterator(im):
+              frames.append(frame.convert('RGBA'))
+              times.append(frame.info.get('duration', 100))
+          assert len(frames) > 1 and sum(times) > 0
+          from PIL import ImageChops, ImageStat
+          candidates = []
+          for quality in (80, 74):
+              out = Path(f'/tmp/profile-{quality}.webp')
+              frames[0].save(out, save_all=True, append_images=frames[1:], duration=times, loop=loop, quality=quality, method=5, kmin=9, kmax=17)
+              with Image.open(out) as check:
+                  if check.n_frames != len(frames) or check.size != size or check.info.get('loop') != loop:
+                      continue
+                  total = 0
+                  errors = []
+                  sample = set(range(0,len(frames),max(1,len(frames)//12)))
+                  for i in range(check.n_frames):
+                      check.seek(i)
+                      check.load()
+                      total += check.info.get('duration', 0)
+                      if i in sample:
+                          diff = ImageChops.difference(check.convert('RGB'), frames[i].convert('RGB'))
+                          mse = sum(v*v for v in ImageStat.Stat(diff).rms)/3
+                          errors.append(99 if mse == 0 else 10*math.log10(255**2/mse))
+                  if total == sum(times) and min(errors) >= 30 and out.stat().st_size < original.stat().st_size:
+                      candidates.append(out)
+          if candidates:
+              best = min(candidates, key=lambda p: p.stat().st_size)
+              target = Path('assets/profile-animation.webp')
+              target.write_bytes(best.read_bytes())
+          else:
+              target = Path('assets/profile-animation.gif')
+              target.write_bytes(original.read_bytes())
+          readme = Path('README.md')
+          old = readme.read_text(encoding='utf-8')
+          url = 'https://i.redd.it/u9cmp5q5384i1.gif'
+          assert url in old, 'README no longer references the original GIF'
+          readme.write_text(old.replace(url, './'+str(target), 1), encoding='utf-8')
+          print(f'{original.stat().st_size} -> {target.stat().st_size} bytes; {size}; {len(frames)} frames; {sum(times)} ms')
+          PY
+      - name: Publish validated local image
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md assets/profile-animation.*
+          git diff --cached --quiet || git commit -m 'Serve optimized profile animation from repository'
+          git push origin HEAD:main
